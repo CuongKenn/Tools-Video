@@ -40,8 +40,10 @@ namespace KennDev.VideoTools.Services
                 // Dùng Chromium headless để scrape
                 _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
                 {
+                    Channel = OperatingSystem.IsMacOS() ? "chrome" : null,
                     Headless = true, // Chạy ẩn, không hiện cửa sổ browser
-                    Args = new[]
+                    ChromiumSandbox = OperatingSystem.IsMacOS(),
+                    Args = OperatingSystem.IsMacOS() ? Array.Empty<string>() : new[]
                     {
                         "--disable-blink-features=AutomationControlled",
                         "--disable-infobars",
@@ -81,7 +83,7 @@ namespace KennDev.VideoTools.Services
                 // Tạo context mới với user agent giả lập
                 var context = await _browser.NewContextAsync(new BrowserNewContextOptions
                 {
-                    UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    UserAgent = OperatingSystem.IsMacOS() ? null : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
                     ViewportSize = new ViewportSize { Width = 1920, Height = 1080 },
                     Locale = "en-US"
                 });

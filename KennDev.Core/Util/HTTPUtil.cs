@@ -10,8 +10,7 @@ public static class HTTPUtil
     public static readonly HttpClient AppHttpClient = new(new HttpClientHandler
     {
         AllowAutoRedirect = true,
-        AutomaticDecompression = DecompressionMethods.All,
-        ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => true
+        AutomaticDecompression = DecompressionMethods.All
     })
     {
         Timeout = TimeSpan.FromMinutes(2)

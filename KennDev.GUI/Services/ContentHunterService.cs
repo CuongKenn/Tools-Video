@@ -22,7 +22,7 @@ namespace KennDev.VideoTools.Services
     /// TỰ ĐỘNG DỊCH từ khóa sang tiếng Trung khi search Bilibili/Douyin
     /// Sử dụng Playwright để scrape TikTok search (bypass yt-dlp limitation)
     /// </summary>
-    public class ContentHunterService
+    public class ContentHunterService : IAsyncDisposable
     {
         private readonly HttpClient _httpClient;
         private readonly string _basePath;
@@ -31,6 +31,23 @@ namespace KennDev.VideoTools.Services
 
         public event EventHandler<string>? LogMessage;
         public event EventHandler<double>? ProgressChanged;
+
+        public async ValueTask DisposeAsync()
+        {
+            _httpClient.Dispose();
+            _ytDlpCheckLock.Dispose();
+            var shutdown = Task.WhenAll(
+                _tikTokScraper?.DisposeAsync().AsTask() ?? Task.CompletedTask,
+                _douyinScraper?.DisposeAsync().AsTask() ?? Task.CompletedTask);
+            try
+            {
+                await shutdown.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            catch (TimeoutException)
+            {
+                LogMessage?.Invoke(this, "Quá thời gian chờ đóng trình duyệt.");
+            }
+        }
 
         // User-Agents để giả lập trình duyệt
         private static readonly string[] UserAgents = new[]
@@ -551,17 +568,16 @@ namespace KennDev.VideoTools.Services
 
             try
             {
-                var args = $"\"{searchQuery}\" --flat-playlist --dump-json --no-warnings --ignore-errors " +
-                           $"--playlist-end {maxItems} " +
-                           $"--user-agent \"{UserAgents[0]}\" " +
-                           "--socket-timeout 45 --retries 3";
-
                 LogMessage?.Invoke(this, $"[{platform}] 🔄 Đang tìm kiếm (max {maxItems})...");
 
                 var psi = new ProcessStartInfo
                 {
                     FileName = ToolsManager.YtDlpPath,
-                    Arguments = args,
+                    ArgumentList = {
+                        "--flat-playlist", "--dump-json", "--no-warnings", "--ignore-errors",
+                        "--playlist-end", maxItems.ToString(), "--user-agent", UserAgents[0],
+                        "--socket-timeout", "45", "--retries", "3", "--", searchQuery
+                    },
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,

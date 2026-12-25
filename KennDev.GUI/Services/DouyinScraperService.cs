@@ -40,8 +40,10 @@ namespace KennDev.VideoTools.Services
                 
                 _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
                 {
+                    Channel = OperatingSystem.IsMacOS() ? "chrome" : null,
                     Headless = true,
-                    Args = new[]
+                    ChromiumSandbox = OperatingSystem.IsMacOS(),
+                    Args = OperatingSystem.IsMacOS() ? new[] { "--lang=zh-CN" } : new[]
                     {
                         "--disable-blink-features=AutomationControlled",
                         "--disable-infobars",
@@ -80,7 +82,7 @@ namespace KennDev.VideoTools.Services
 
                 var context = await _browser.NewContextAsync(new BrowserNewContextOptions
                 {
-                    UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    UserAgent = OperatingSystem.IsMacOS() ? null : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
                     ViewportSize = new ViewportSize { Width = 1920, Height = 1080 },
                     Locale = "zh-CN",
                     TimezoneId = "Asia/Shanghai"

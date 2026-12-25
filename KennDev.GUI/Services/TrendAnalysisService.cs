@@ -232,17 +232,11 @@ namespace KennDev.VideoTools.Services
 
             try
             {
-                // Hardcode đường dẫn yt-dlp trực tiếp
-                var ytDlpPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "yt-dlp.exe");
-                
-                if (!File.Exists(ytDlpPath))
-                {
-                    ytDlpPath = @"C:\Users\HNC\AppData\Local\Microsoft\WinGet\Links\yt-dlp.exe";
-                }
+                var ytDlpPath = FindYtDlp();
 
                 if (!File.Exists(ytDlpPath))
                 {
-                    Log("❌ Không tìm thấy yt-dlp.exe");
+                    Log("❌ Không tìm thấy yt-dlp");
                     Log("🌐 Đang thử web scraping...");
                     return await GetYouTubeTrendingViaWebAsync(countryCode, maxResults);
                 }
@@ -775,15 +769,12 @@ namespace KennDev.VideoTools.Services
                 Channel = root.TryGetProperty("uploader", out var up) ? up.GetString() ?? "" :
                           root.TryGetProperty("creator", out var cr) ? cr.GetString() ?? "" : "",
                 ChannelId = root.TryGetProperty("uploader_id", out var uid) ? uid.GetString() ?? "" : "",
-                ViewCount = root.TryGetProperty("view_count", out var vc) ? vc.GetInt64() :
-                            root.TryGetProperty("play_count", out var pc) ? pc.GetInt64() : 0,
-                LikeCount = root.TryGetProperty("like_count", out var lc) ? lc.GetInt64() :
-                            root.TryGetProperty("digg_count", out var dc) ? dc.GetInt64() : 0,
-                CommentCount = root.TryGetProperty("comment_count", out var cc) ? cc.GetInt64() : 0,
-                ShareCount = root.TryGetProperty("share_count", out var sc) ? sc.GetInt64() :
-                             root.TryGetProperty("repost_count", out var rc) ? rc.GetInt64() : 0,
-                SaveCount = root.TryGetProperty("collect_count", out var col) ? col.GetInt64() : 0,
-                Duration = root.TryGetProperty("duration", out var dur) ? dur.GetInt32() : 0,
+                ViewCount = GetLongValue(root, "view_count", GetLongValue(root, "play_count")),
+                LikeCount = GetLongValue(root, "like_count", GetLongValue(root, "digg_count")),
+                CommentCount = GetLongValue(root, "comment_count"),
+                ShareCount = GetLongValue(root, "share_count", GetLongValue(root, "repost_count")),
+                SaveCount = GetLongValue(root, "collect_count"),
+                Duration = GetIntValue(root, "duration"),
                 Url = root.TryGetProperty("webpage_url", out var wu) ? wu.GetString() ?? "" :
                       root.TryGetProperty("url", out var u) ? u.GetString() ?? "" : "",
                 Thumbnail = root.TryGetProperty("thumbnail", out var th) ? th.GetString() ?? "" : "",
@@ -830,7 +821,7 @@ namespace KennDev.VideoTools.Services
 
                 // Lấy thông tin kênh
                 Log("📊 Đang lấy thông tin kênh...");
-                var channelArgs = $"--dump-json --no-warnings --playlist-items 0 \"{channelUrl}\"";
+                var channelArgs = $"--flat-playlist --dump-single-json --no-warnings --playlist-end 1 \"{channelUrl}\"";
                 var channelResult = await RunYtDlpWithRetryAsync(ytDlpPath, channelArgs);
 
                 if (!string.IsNullOrEmpty(channelResult))
@@ -842,7 +833,7 @@ namespace KennDev.VideoTools.Services
                     analysis.ChannelName = root.TryGetProperty("channel", out var ch) ? ch.GetString() ?? "" :
                                            root.TryGetProperty("uploader", out var up) ? up.GetString() ?? "" : "";
                     analysis.ChannelId = root.TryGetProperty("channel_id", out var cid) ? cid.GetString() ?? "" : "";
-                    analysis.SubscriberCount = root.TryGetProperty("channel_follower_count", out var fc) ? fc.GetInt64() : 0;
+                    analysis.SubscriberCount = GetLongValue(root, "channel_follower_count");
                 }
 
                 ProgressChanged?.Invoke(this, 30);
@@ -1085,7 +1076,7 @@ namespace KennDev.VideoTools.Services
                             analysis.ChannelName = root.TryGetProperty("uploader", out var up) ? up.GetString() ?? "" :
                                                    root.TryGetProperty("creator", out var cr) ? cr.GetString() ?? "" : "";
                             analysis.ChannelId = root.TryGetProperty("uploader_id", out var uid) ? uid.GetString() ?? "" : "";
-                            analysis.SubscriberCount = root.TryGetProperty("channel_follower_count", out var fc) ? fc.GetInt64() : 0;
+                            analysis.SubscriberCount = GetLongValue(root, "channel_follower_count");
                         }
 
                         var video = ParseTikTokVideo(root, "");
@@ -1452,7 +1443,6 @@ namespace KennDev.VideoTools.Services
 
             var hasNumber = topVideos.Count(v => Regex.IsMatch(v.Title, @"\d+"));
             var hasQuestion = topVideos.Count(v => v.Title.Contains("?"));
-            var hasEmoji = topVideos.Count(v => Regex.IsMatch(v.Title, @"[\u{1F300}-\u{1F9FF}]"));
             var hasBrackets = topVideos.Count(v => v.Title.Contains("[") || v.Title.Contains("("));
 
             if (hasNumber > topVideos.Count * 0.3)
@@ -1805,6 +1795,9 @@ namespace KennDev.VideoTools.Services
 
         private string FindYtDlp()
         {
+            if (OperatingSystem.IsMacOS())
+                return Util.ToolsManager.YtDlpPath;
+
             // Danh sách đường dẫn cần kiểm tra
             var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

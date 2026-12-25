@@ -105,8 +105,11 @@ partial class Program
             }, 1)
             .Build();
 
+        if (args.Any(arg => arg is "--help" or "-h" or "--version"))
+            return await parser.InvokeAsync(args);
+
         var newArgsList = new List<string>();
-        var commandLineResult = rootCommand.Parse(args);
+        var commandLineResult = parser.Parse(args);
 
         //Ném ngoại lệ tường minh
         if (commandLineResult.Errors.Any())
@@ -118,16 +121,8 @@ partial class Program
             return 1;
         }
 
-        if (commandLineResult.CommandResult.Command.Name.ToLower() != Path.GetFileNameWithoutExtension(Environment.ProcessPath)!.ToLower() && Path.GetFileNameWithoutExtension(Environment.ProcessPath)!.ToLower() != "dotnet")
-        {
-            // Chế độ server cần danh sách arg đầy đủ
-            if (commandLineResult.CommandResult.Command.Name.ToLower() == "serve")
-            {
-                return await parser.InvokeAsync(args.ToArray());
-            }
-            newArgsList.Add(commandLineResult.CommandResult.Command.Name);
-            return await parser.InvokeAsync(newArgsList.ToArray());
-        }
+        if (commandLineResult.CommandResult.Command != rootCommand)
+            return await parser.InvokeAsync(args);
 
         foreach (var item in commandLineResult.CommandResult.Children)
         {

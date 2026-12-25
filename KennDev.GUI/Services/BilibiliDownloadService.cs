@@ -27,6 +27,7 @@ namespace KennDev.VideoTools.Services
     {
         public event EventHandler<string>? LogMessage;
         public event EventHandler<double>? ProgressChanged;
+        public event EventHandler<Exception>? PageFailed;
         public event EventHandler<int>? EpisodeStarted; // Thông báo khi bắt đầu tải tập mới
 
         public BilibiliDownloadService()
@@ -97,7 +98,9 @@ namespace KennDev.VideoTools.Services
         /// <summary>
         /// Lấy thông tin video từ URL Bilibili
         /// </summary>
-        public async Task<BilibiliVideoInfo> GetVideoInfoAsync(string url)
+        public Task<BilibiliVideoInfo> GetVideoInfoAsync(string url) => GetVideoInfoAsync(url, false);
+
+        public async Task<BilibiliVideoInfo> GetVideoInfoAsync(string url, bool useIntlApi)
         {
             try
             {
@@ -108,7 +111,7 @@ namespace KennDev.VideoTools.Services
                 LogMessage?.Invoke(this, $"[Info] ID: {id}");
 
                 // Fetch video info
-                var fetcher = FetcherFactory.CreateFetcher(id, false);
+                var fetcher = FetcherFactory.CreateFetcher(id, useIntlApi);
                 var vInfo = await fetcher.FetchAsync(id);
 
                 // Convert sang BilibiliVideoInfo
@@ -205,6 +208,8 @@ namespace KennDev.VideoTools.Services
 
                 // Phase 1: Parse page selection
                 var selectedPages = ParsePageSelection(options.SelectPage, vInfo.PagesInfo.Count);
+                if (!string.IsNullOrWhiteSpace(options.SelectPage) && selectedPages.Count == 0)
+                    throw new ArgumentException("Không tìm thấy tập đã chọn.");
                 var pagesToDownload = selectedPages.Any() 
                     ? vInfo.PagesInfo.Where((p, idx) => selectedPages.Contains(idx)).ToList()
                     : vInfo.PagesInfo;
@@ -235,7 +240,7 @@ namespace KennDev.VideoTools.Services
                     {
                         // Parse video để lấy URLs
                         string encoding = options.VideoCodec ?? "hevc";
-                        var parseResult = await Parser.ExtractTracksAsync(id, page.aid, page.cid, page.epid, false, false, false, encoding);
+                        var parseResult = await Parser.ExtractTracksAsync(id, page.aid, page.cid, page.epid, false, useIntlApi, false, encoding);
 
                         // Download page
                         await DownloadPageAsync(parseResult, savePath, vInfo.Title, page, options, cancellationToken);
@@ -256,6 +261,7 @@ namespace KennDev.VideoTools.Services
                     }
                     catch (Exception ex)
                     {
+                        PageFailed?.Invoke(this, ex);
                         LogMessage?.Invoke(this, $"[Lỗi phần {i + 1}] {ex.Message}");
                     }
                 }
@@ -295,7 +301,7 @@ namespace KennDev.VideoTools.Services
                     var range = trimmed.Split('-');
                     if (range.Length == 2 && int.TryParse(range[0], out int start) && int.TryParse(range[1], out int end))
                     {
-                        for (int i = start; i <= end; i++)
+                        for (int i = Math.Max(start, 1); i <= Math.Min(end, totalPages); i++)
                         {
                             int index = i - 1; // Convert to 0-based
                             if (index >= 0 && index < totalPages && !result.Contains(index))
@@ -511,11 +517,13 @@ namespace KennDev.VideoTools.Services
             client.Timeout = TimeSpan.FromMinutes(30);
             client.DefaultRequestHeaders.Add("Referer", "https://www.bilibili.com");
             client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0");
-            
-            if (!string.IsNullOrEmpty(Config.COOKIE))
+            var host = new Uri(url).Host;
+            if (!string.IsNullOrEmpty(Config.COOKIE) &&
+                (host.EndsWith(".bilibili.com", StringComparison.OrdinalIgnoreCase) ||
+                 host.EndsWith(".bilibili.tv", StringComparison.OrdinalIgnoreCase)))
                 client.DefaultRequestHeaders.Add("Cookie", Config.COOKIE);
 
-            var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             long? totalBytes = response.Content.Headers.ContentLength;
@@ -574,7 +582,7 @@ namespace KennDev.VideoTools.Services
             var startInfo = new System.Diagnostics.ProcessStartInfo
             {
                 FileName = ffmpegPath,
-                Arguments = $"-i \"{videoPath}\" -i \"{audioPath}\" -c copy -y \"{outputPath}\"",
+                ArgumentList = { "-i", videoPath, "-i", audioPath, "-c", "copy", "-y", outputPath },
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -586,14 +594,7 @@ namespace KennDev.VideoTools.Services
                 throw new Exception("Không thể khởi động ffmpeg");
 
             // Đọc output để tránh bị block
-            var outputTask = Task.Run(async () =>
-            {
-                while (!process.StandardError.EndOfStream)
-                {
-                    var line = await process.StandardError.ReadLineAsync();
-                    // FFmpeg progress log removed - không hiển thị chi tiết kỹ thuật
-                }
-            }, cancellationToken);
+            var outputTask = process.StandardError.BaseStream.CopyToAsync(Stream.Null, cancellationToken);
 
             try
             {
@@ -613,6 +614,7 @@ namespace KennDev.VideoTools.Services
 
             if (process.ExitCode != 0)
             {
+                PageFailed?.Invoke(this, new InvalidOperationException("FFmpeg không ghép được âm thanh."));
                 LogMessage?.Invoke(this, "  [⚠️] Không thể ghép video và audio, giữ file video riêng");
                 File.Move(videoPath, outputPath, true);
             }

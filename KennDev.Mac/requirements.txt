@@ -1,0 +1,9 @@
+yt-dlp[default]>=2025.11.12
+edge-tts>=7,<8
+openai-whisper>=20240930
+scenedetect[opencv]>=0.6.4,<0.7
+imageio-ffmpeg>=0.6,<0.7
+certifi>=2024.7.4
+requests>=2.32,<3
+aiohttp>=3.10,<4
+mlx-whisper>=0.4.3
